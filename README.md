@@ -1,3 +1,5 @@
+<img width="844" height="895" alt="Christmas1" src="https://github.com/user-attachments/assets/f182c6ae-bb49-4ceb-86ab-58b669b1dbf1" />
+<img width="1913" height="1054" alt="Fruit_Benchmark" src="https://github.com/user-attachments/assets/f87fc7bf-2815-44a1-a00e-dd954e0ab99e" />
 Offline HTML Logic Games & CPU Benchmark
 
 A lightweight collection of 4 standalone, single-file HTML logic puzzles and a browser-based single-core CPU benchmark. Everything runs 100% locally in your web browser—no servers, no installation, and no internet connection required.
