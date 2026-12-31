@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ornaments on the Christmas Tree – small version (7)</title>
+<style>
+:root{color-scheme:dark;--bg:#16261f;--pole:#213a2f;--tx:#eef3ee;--mut:#9fb5a8;--zl:#f2c14e}
+body{margin:0;background:var(--bg);color:var(--tx);font:17px/1.5 Georgia,serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}
+h1{margin:0;font-weight:normal}
+#b{--s:min(14vw,64px);display:grid;grid-template-columns:repeat(5,var(--s));grid-auto-rows:var(--s);gap:4px}
+button,input,select{font:inherit}
+button{padding:6px 14px;border:0;border-radius:4px;background:var(--tx);color:#16261f;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+.c{background:var(--pole);border-radius:8px;padding:0;display:grid;place-items:center}
+.c.cel{outline:3px dashed var(--zl);outline-offset:-3px}
+.k{width:84%;height:84%;border-radius:50%;display:grid;place-items:center;font-weight:bold;background:#b8323f;color:#fff;font-size:1.1em}
+.h{background:#4a4f5c;border-radius:22%}
+.g{background:#bfe6ee;color:#123}
+.j{background:var(--zl);color:#2b1d00}
+.ok{box-shadow:0 0 0 3px #7fd68a}
+.sel{box-shadow:0 0 0 4px #fff}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center}
+p{max-width:36em;margin:0;color:var(--mut)}
+input[type=number]{width:5em}
+#r{width:min(90vw,420px)}
+#st{min-height:1.4em}
+</style>
+</head>
+<body>
+<h1>Ornaments on the Christmas Tree – small</h1>
+<div class="row">
+<label>Difficulty
+<select id="d">
+<option value="4">Very easy</option>
+<option value="8" selected>Easy</option>
+<option value="14">Medium</option>
+<option value="22">Harder</option>
+<option value="35">For enthusiasts+</option>
+</select>
+</label>
+<label>Board number <input id="z" type="number" value="42" min="1"></label>
+<button id="n">Set up board</button>
+</div>
+<div id="m" aria-live="polite"></div>
+<div id="b"></div>
+<div class="row">
+<button id="u">Undo move</button>
+<button id="rs">Restart</button>
+<button id="hint">Hint</button>
+</div>
+<label for="r" id="rl"></label>
+<input id="r" type="range" min="0" value="0">
+<p><b>Goal:</b> numbers 1–7 in order, from the top, row by row from the left. The two empty spaces should end up in the bottom-right corner.</p>
+<p>
+The red ornament moves to an adjacent empty space.<br>
+The iron (square) one only moves left and right.<br>
+The gold one can also jump over one ornament in a straight line.<br>
+No glass (light blue) ornament may ever stand next to an iron one – such a move is forbidden.
+</p>
+<p>Click an ornament. If it has several routes, then click the dashed space.</p>
+<div id="st"></div>
+
+<script>
+// Small Christmas tree: rows 1-3-5 → 9 spaces, 7 ornaments + 2 empty
+const W = [1, 3, 5];
+const P = [];
+W.forEach((w, r) => {
+  for (let i = 0; i < w; i++) P.push([r, 2 - (w - 1) / 2 + i]);
+});
+const at = {};
+P.forEach(([r, c], i) => at[r + ',' + c] = i);
+
+const GOAL = [1, 2, 3, 4, 5, 6, 7, 0, 0]; // 7 ornaments, 2 empty at the end
+
+// Types chosen so that in the goal position no glass ornament stands next to an iron one
+// GLASS (light blue): 1, 4
+// HEAVY / iron (square): 5, 6
+// JUMP / gold: 3
+// the rest are red
+const HEAVY = new Set([5, 6]);
+const GLASS = new Set([1, 4]);
+const JUMP  = new Set([3]);
+
+const D = [[1,0], [-1,0], [0,1], [0,-1]];
+const $ = q => document.querySelector(q);
+
+function broken(s) {
+  return s.some((v, i) =>
+    GLASS.has(v) &&
+    D.some(([a, b]) => {
+      const j = at[(P[i][0] + a) + ',' + (P[i][1] + b)];
+      return j !== undefined && HEAVY.has(s[j]);
+    })
+  );
+}
+
+function moves(s) {
+  const out = [];
+  s.forEach((v, i) => {
+    if (!v) return;
+    const [r, c] = P[i];
+    for (const [a, b] of D) {
+      if (HEAVY.has(v) && a) continue; // iron only horizontally
+      let j = at[(r + a) + ',' + (c + b)];
+      if (j !== undefined && s[j]) {
+        if (!JUMP.has(v)) continue;
+        j = at[(r + 2 * a) + ',' + (c + 2 * b)];
+      }
+      if (j === undefined || s[j]) continue;
+      const t = s.slice();
+      t[j] = v;
+      t[i] = 0;
+      if (!broken(t)) out.push([i, j]);
+    }
+  });
+  return out;
+}
+
+const apply = (s, [i, j]) => {
+  const t = s.slice();
+  t[j] = t[i];
+  t[i] = 0;
+  return t;
+};
+
+let path, start, s, hist, sel = null, view = null, solution = null;
+
+function init() {
+  let a = (+$('#z').value || 1) >>> 0;
+  const rnd = n => {
+    a = a + 0x6D2B79F5 >>> 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t ^= t + Math.imul(t ^ t >>> 7, 61 | t);
+    return ((t ^ t >>> 14) >>> 0) % n;
+  };
+
+  let x = GOAL.slice();
+  path = [x.slice()];
+  const seen = new Set([x + '']);
+  const depth = +$('#d').value;
+
+  for (let k = depth; k > 0; k--) {
+    const all = moves(x).map(m => apply(x, m));
+    const fresh = all.filter(t => !seen.has(t + ''));
+    const list = fresh.length ? fresh : all;
+    if (!list.length) break;
+    x = list[rnd(list.length)];
+    seen.add(x + '');
+    path.push(x.slice());
+  }
+  path.reverse();
+  start = path[0].slice();
+  solution = null;
+  $('#r').max = Math.max(0, path.length - 1);
+  reset();
+  const movesDone = path.length - 1;
+  status(movesDone ? `Board ready (${movesDone} moves from the solution). Good luck!` : 'Could not shuffle – try another board number.');
+}
+
+function reset() {
+  s = start.slice();
+  hist = [];
+  sel = null;
+  view = null;
+  $('#r').value = 0;
+  draw();
+}
+
+function draw() {
+  const shown = view === null ? s : path[view];
+  const targets = sel === null ? [] : moves(s).filter(m => m[0] === sel).map(m => m[1]);
+
+  $('#b').innerHTML = P.map(([r, c], i) => {
+    const v = shown[i];
+    const cls = HEAVY.has(v) ? ' h' : GLASS.has(v) ? ' g' : JUMP.has(v) ? ' j' : '';
+    return `<button class="c${targets.includes(i) ? ' cel' : ''}" data-i="${i}"
+      style="grid-area:${r + 1}/${c + 1}"
+      aria-label="${v ? 'Ornament ' + v : 'Empty space'}">
+      ${v ? `<span class="k${cls}${v === GOAL[i] ? ' ok' : ''}${sel === i ? ' sel' : ''}">${v}</span>` : ''}
+    </button>`;
+  }).join('');
+
+  const good = shown.filter((v, i) => v && v === GOAL[i]).length;
+  if (view !== null) {
+    $('#m').textContent = `Path preview. In place: ${good} of 7`;
+  } else if (good === 7) {
+    $('#m').textContent = `You win! Your moves: ${hist.length}`;
+  } else {
+    $('#m').textContent = `Your moves: ${hist.length}. In place: ${good} of 7`;
+  }
+  $('#rl').textContent = `Path preview: step ${view || 0} of ${path.length - 1}`;
+}
+
+function move(m) {
+  hist.push(s);
+  s = apply(s, m);
+  sel = null;
+}
+
+$('#b').onclick = e => {
+  const el = e.target.closest('.c');
+  if (!el) return;
+  if (view !== null) {
+    view = null;
+    $('#r').value = 0;
+    draw();
+    return;
+  }
+  const i = +el.dataset.i;
+  const ms = moves(s);
+  if (sel !== null && ms.some(m => m[0] === sel && m[1] === i)) {
+    move([sel, i]);
+  } else {
+    const own = ms.filter(m => m[0] === i);
+    sel = null;
+    if (own.length === 1) move(own[0]);
+    else if (own.length) sel = i;
+  }
+  draw();
+};
+
+$('#u').onclick = () => {
+  if (hist.length) {
+    s = hist.pop();
+    sel = view = null;
+    $('#r').value = 0;
+    draw();
+  }
+};
+
+$('#rs').onclick = reset;
+$('#n').onclick = init;
+$('#d').onchange = init;
+
+$('#r').oninput = e => {
+  view = +e.target.value || null;
+  sel = null;
+  draw();
+};
+
+// Simple BFS – on 9 spaces it works instantly
+function solveBFS() {
+  const startKey = s + '';
+  if (startKey === GOAL + '') return [];
+  const q = [{ state: s.slice(), path: [] }];
+  const seen = new Set([startKey]);
+  while (q.length) {
+    const { state, path: p } = q.shift();
+    for (const m of moves(state)) {
+      const next = apply(state, m);
+      const key = next + '';
+      if (seen.has(key)) continue;
+      const np = p.concat([m]);
+      if (key === GOAL + '') return np;
+      seen.add(key);
+      q.push({ state: next, path: np });
+    }
+  }
+  return null;
+}
+
+$('#hint').onclick = () => {
+  if (view !== null) return;
+  const sol = solveBFS();
+  if (!sol) {
+    status('No solution found (weird).');
+    return;
+  }
+  if (sol.length === 0) {
+    status('Already solved!');
+    return;
+  }
+  // show the first move as a hint
+  const [from, to] = sol[0];
+  sel = from;
+  draw();
+  // highlight the target
+  const cells = [...document.querySelectorAll('.c')];
+  cells[to]?.classList.add('cel');
+  status(`Hint: move ornament ${s[from]} (about ${sol.length} moves left to solve).`);
+};
+
+function status(t) {
+  $('#st').textContent = t || '';
+}
+
+init();
+</script>
+</body>
+</html>

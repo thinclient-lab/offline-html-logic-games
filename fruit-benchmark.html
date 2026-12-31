@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRUIT BENCHMARK – CPU speed test</title>
+<style>
+ body{background:#14161c;color:#e6e6e6;font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0;padding:20px}
+ h1{font-size:22px;margin:0 0 6px}
+ .sub{color:#8b93a1;margin-bottom:14px;font-size:14px}
+ button{background:#1e222b;color:#e6e6e6;border:1px solid #3a4150;border-radius:6px;padding:12px 16px;min-height:48px;font-size:15px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
+ input{background:#1e222b;color:#e6e6e6;border:1px solid #3a4150;border-radius:6px;padding:12px;min-height:48px;font-size:16px;width:min(100%,360px);box-sizing:border-box;margin:8px 0}
+ button:hover{background:#2a3040} button:disabled{opacity:.5;cursor:default}
+ .grid{margin:14px 0;max-height:300px;overflow-x:auto;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y;border:1px solid #2a3040;border-radius:6px;padding:6px;font-size:15px;line-height:1.25;white-space:nowrap;max-width:100%}
+ .row{display:flex;gap:1px;min-width:max-content}
+ .row span.seq{outline:2px solid #f59e0b;outline-offset:-1px;background:rgba(245,158,11,.28);border-radius:4px;box-shadow:0 0 0 1px #f59e0b,0 0 8px rgba(245,158,11,.65)} .row span{display:inline-block;width:20px;text-align:center}
+ .row.hit{background:#1c2c44;outline:1px solid #4aa3ff} .lbl{width:34px!important;color:#8b93a1;font-size:12px}
+ .bar{height:12px;background:#4aa3ff;border-radius:3px}
+ .progress{height:10px;background:#222733;border-radius:5px;overflow:hidden;margin:10px 0}
+ .progress div{height:100%;width:0;background:#4aa3ff}
+ table{border-collapse:collapse;width:100%;max-width:820px;margin-top:10px}
+ td,th{padding:6px 8px;border-bottom:1px solid #262c3a;font-size:14px;text-align:left}
+ tr.me td{background:#1c2c44;font-weight:600}
+ .big{font-size:34px;font-weight:700;color:#4aa3ff}
+ .note{color:#8b93a1;font-size:12px;max-width:820px;margin-top:14px}
+@media(max-width:640px){body{padding:12px}h1{font-size:19px}button{width:100%;margin:4px 0}.grid{font-size:14px;max-height:55vh}td,th{padding:6px 4px;font-size:13px}}
+</style>
+</head>
+<body>
+<h1>🍓 FRUIT BENCHMARK – Hidden Sequence</h1>
+<div class="sub">A single-core CPU speed test in your browser. Puzzle: 40 rows × 60 fruits, exactly 3 rows share the same hidden sequence. The computer solves many puzzles and the time is measured.</div>
+<label for="deviceName" style="display:block;font-size:14px;color:#8b93a1">My device name</label><input id="deviceName" type="text" maxlength="60" placeholder="e.g. My Ryzen 5 / My phone" autocomplete="off">
+<button type="button" id="start">▶ START BENCHMARK</button>
+<button type="button" id="reset">Clear my results</button>
+<div class="progress"><div id="pbar"></div></div>
+<div id="status" class="sub">Ready.</div>
+<div id="result"></div>
+<div class="grid" id="grid"></div>
+<h3>Ranking / Reference table</h3>
+<table id="rank"></table>
+<div class="note">There is no server, so there is no global ranking: you compare against your own runs and the entries in the REFS array in the code. The built-in reference scores are illustrative, not measured. Results also depend on the browser, power saving mode and background tasks, so use the same browser for comparisons. The test is single-threaded: it measures one core. Your results are saved only in your browser.</div>
+
+<script>
+const FRUITS=["🍋","🥝","🍎","🍌","🍇","🍓","🍊","🍒"];
+const ROWS=40, COLS=60, SEQ=6, PUZZLES=40, REPEATS=3;
+const LS="fruitBench.v1";
+const REFS=[
+ {name:"Office thin client",score:95},
+ {name:"Mid-range smartphone",score:110},
+ {name:"Core i3/i5 laptop",score:260},
+ {name:"Powerful Ryzen 5 / i9 desktop",score:520},
+ {name:"Node.js server",score:684}
+];
+
+function rng(seed){let s=seed>>>0;return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+function makePuzzle(seed){
+ const r=rng(seed);
+ const rows=[];
+ for(let i=0;i<ROWS;i++){const a=new Uint8Array(COLS);for(let j=0;j<COLS;j++)a[j]=Math.floor(r()*FRUITS.length);rows.push(a)}
+ const seq=[];for(let k=0;k<SEQ;k++)seq.push(Math.floor(r()*FRUITS.length));
+ const picks=new Set();while(picks.size<3)picks.add(Math.floor(r()*ROWS));
+ const pos={};
+ for(const p of picks){const st=10+Math.floor(r()*(COLS-20-SEQ));pos[p]=st;for(let k=0;k<SEQ;k++)rows[p][st+k]=seq[k]}
+ return {rows,seq,picks:[...picks].sort((a,b)=>a-b),pos};
+}
+
+function encode(rows){
+ const n=COLS-SEQ+1,codes=[];
+ for(const a of rows){const c=new Int32Array(n);for(let i=0;i<n;i++){let v=0;for(let k=0;k<SEQ;k++)v=v*8+a[i+k];c[i]=v}codes.push(c)}
+ return codes;
+}
+
+function solve(codes){
+ const n=COLS-SEQ+1,pairHit=[];
+ const lo=10,hi=n-10;
+ let cmp=0;
+ for(let a=0;a<ROWS;a++){const ca=codes[a];
+  for(let b=a+1;b<ROWS;b++){const cb=codes[b];
+   for(let i=0;i<n;i++){const x=ca[i];
+    for(let j=0;j<n;j++){cmp++;if(x===cb[j]){pairHit.push(a,b,x);}}}}}
+ const map=new Map();
+ for(let k=0;k<pairHit.length;k+=3){const code=pairHit[k+2];let s=map.get(code);if(!s){s=new Set();map.set(code,s)}s.add(pairHit[k]);s.add(pairHit[k+1])}
+ let best=null;
+ for(const [code,s] of map){if(s.size===3){best=[...s].sort((a,b)=>a-b);break}}
+ return {rows:best,cmp};
+}
+
+function esc(t){return String(t||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function showPuzzle(p,found){
+ const g=document.getElementById("grid");let h="";
+ for(let i=0;i<ROWS;i++){
+  const hit=found&&found.includes(i);
+  const start=hit&&p.pos?p.pos[i]:-1;
+  let line='<div class="row'+(hit?' hit':'')+'"><span class="lbl">'+(i<26?String.fromCharCode(65+i):"A"+String.fromCharCode(65+i-26))+'</span>';
+  for(let j=0;j<COLS;j++){
+   const isSeq=start>=0&&j>=start&&j<start+SEQ;
+   line+='<span'+(isSeq?' class="seq" title="Hidden sequence"':'')+'>'+FRUITS[p.rows[i][j]]+'</span>';
+  }
+  h+=line+'</div>';
+ }
+ g.innerHTML=h;
+ const first=g.querySelector('.row.hit .seq');
+ if(first)first.scrollIntoView({block:"nearest",inline:"center"});
+}
+
+function loadHist(){try{return JSON.parse(localStorage.getItem(LS)||"[]")}catch(e){return[]}}
+function saveHist(h){try{localStorage.setItem(LS,JSON.stringify(h))}catch(e){}}
+
+function renderRank(myScore){
+ const hist=loadHist();
+ const items=REFS.map(r=>({name:r.name,score:r.score,ref:true}));
+ hist.forEach((h,i)=>items.push({name:esc(h.device||"YOUR result #"+(i+1))+" ("+esc(h.date)+")",score:h.score,me:true}));
+ if(myScore!=null&&hist.length===0)items.push({name:"YOUR result",score:myScore,me:true});
+ items.sort((a,b)=>b.score-a.score);
+ const max=Math.max(...items.map(i=>i.score),1);
+ let t='<tr><th>#</th><th>Processor / device</th><th>Score</th><th style="width:40%"></th></tr>';
+ items.forEach((it,i)=>{t+='<tr class="'+(it.me?'me':'')+'"><td>'+(i+1)+'</td><td>'+it.name+(it.ref?' <span style="color:#8b93a1">(illustrative)</span>':'')+'</td><td>'+it.score.toFixed(0)+'</td><td><div class="bar" style="width:'+(it.score/max*100)+'%"></div></td></tr>'});
+ document.getElementById("rank").innerHTML=t;
+}
+
+const sleep=()=>new Promise(r=>setTimeout(r,0));
+
+async function run(){
+ const btn=document.getElementById("start");btn.disabled=true;
+ const status=document.getElementById("status"),pbar=document.getElementById("pbar");
+ document.getElementById("result").innerHTML="";
+ status.textContent="Generating puzzles...";
+ const puzzles=[];let seed=1000;
+ while(puzzles.length<PUZZLES){
+  const p=makePuzzle(seed++);const codes=encode(p.rows);
+  const sol=solve(codes);
+  if(sol.rows&&sol.rows.join()===p.picks.join()){p.codes=codes;puzzles.push(p)}
+  if(puzzles.length%5===0){pbar.style.width=(puzzles.length/PUZZLES*20)+"%";await sleep()}
+ }
+ showPuzzle(puzzles[0],puzzles[0].picks);
+ status.textContent="Warming up...";await sleep();
+ for(let i=0;i<3;i++)solve(puzzles[i].codes);
+ let bestMs=Infinity,totalCmp=0;
+ for(let rep=0;rep<REPEATS;rep++){
+  status.textContent="Run "+(rep+1)+" of "+REPEATS+"...";await sleep();
+  const t0=performance.now();let cmp=0,ok=0;
+  for(const p of puzzles){const s=solve(p.codes);cmp+=s.cmp;if(s.rows&&s.rows.join()===p.picks.join())ok++}
+  const ms=performance.now()-t0;
+  if(ok!==PUZZLES){status.textContent="Error: the algorithm did not solve all puzzles.";btn.disabled=false;return}
+  if(ms<bestMs){bestMs=ms;totalCmp=cmp}
+  pbar.style.width=(20+(rep+1)/REPEATS*80)+"%";await sleep();
+ }
+ const mcps=totalCmp/bestMs/1000;
+ const score=mcps;
+ const device=(document.getElementById("deviceName").value||"").trim();try{localStorage.setItem(LS+".device",device)}catch(e){} const hist=loadHist();hist.push({score:score,date:new Date().toLocaleString("en-GB"),ms:bestMs,device:device||"My device"});saveHist(hist);
+ document.getElementById("result").innerHTML=
+  '<div class="big">'+score.toFixed(0)+' pts</div><div class="sub">'+PUZZLES+' puzzles ('+ROWS+'×'+COLS+') solved in '+bestMs.toFixed(0)+' ms (best of '+REPEATS+' runs), about '+(bestMs/PUZZLES).toFixed(1)+' ms per puzzle. Score = millions of sequence comparisons per second.</div>';
+ status.textContent="Done.";
+ renderRank(score);btn.disabled=false;
+}
+
+let running=false;
+async function runGuarded(){if(running)return;running=true;try{await run()}finally{running=false}}
+const startBtn=document.getElementById("start");
+startBtn.addEventListener("click",runGuarded);
+startBtn.addEventListener("touchend",e=>{e.preventDefault();runGuarded()},{passive:false});
+document.getElementById("reset").addEventListener("click",()=>{saveHist([]);renderRank(null);document.getElementById("result").innerHTML=""});
+try{document.getElementById("deviceName").value=localStorage.getItem(LS+".device")||""}catch(e){}
+renderRank(null);
+</script>
+</body>
+</html>
